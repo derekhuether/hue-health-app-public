@@ -14,21 +14,31 @@ def adb(*args):
 
 
 def wait_for_label(label):
-    deadline = time.monotonic() + 70
+    deadline = time.monotonic() + 120
+    last_labels = []
     while time.monotonic() < deadline:
-        adb('shell', 'uiautomator', 'dump', '/sdcard/hue-ui.xml')
         try:
+            dump = adb('shell', 'uiautomator', 'dump', '/sdcard/hue-ui.xml')
+            if 'dumped to' not in dump:
+                time.sleep(2)
+                continue
             root = ET.fromstring(adb('shell', 'cat', '/sdcard/hue-ui.xml'))
-        except ET.ParseError:
+        except (ET.ParseError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            time.sleep(2)
             continue
+        last_labels = []
         for node in root.iter('node'):
             if node.get('package') != PACKAGE:
                 continue
             text = ' '.join([node.get('text', ''), node.get('content-desc', '')])
+            if text.strip():
+                last_labels.append(text.strip())
             if label in text:
                 return node
         time.sleep(1)
-    raise RuntimeError(f'Expected accessible label was missing: {label}')
+    print(adb('shell', 'dumpsys', 'activity', 'activities').split('mResumedActivity')[-1][:600])
+    print(adb('logcat', '-b', 'crash', '-d', '-t', '100'))
+    raise RuntimeError(f'Missing {label!r}. Last visible app labels: {last_labels}')
 
 
 def main(apk):
@@ -37,6 +47,8 @@ def main(apk):
         raise RuntimeError('This test requires a disposable Android emulator')
     if adb('shell', 'pm', 'list', 'packages', PACKAGE).strip():
         raise RuntimeError('Use a fresh emulator with no existing Hue installation')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
+    adb('shell', 'wm', 'dismiss-keyguard')
     adb('install', str(apk))
     adb('shell', 'am', 'start', '-W', '-n', PACKAGE + '/app.weightjournal.mobile.JournalActivity')
     tile = wait_for_label('Log a weigh-in')
