@@ -1,0 +1,78 @@
+name: Android review
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing candidate release tag to install on a fresh emulator
+        required: true
+        type: string
+      apk_sha256:
+        description: SHA-256 of the exact signed Hue.apk
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check Gradle wrapper and run parser tests
+        run: |
+          echo '498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17  gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          node --test tests/garmin.test.cjs
+      - name: Build and inspect the release package
+        run: |
+          ./gradlew --no-daemon :app:assembleRelease
+          python3 tools/verify_apk.py app/build/outputs/apk/release/app-release-unsigned.apk
+
+  first-launch:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download and verify the signed release candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          EXPECTED: ${{ inputs.apk_sha256 }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9][A-Za-z0-9.-]*$ && "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p Hue.apk
+          printf '%s  Hue.apk\n' "$EXPECTED" | sha256sum -c -
+          python3 tools/verify_apk.py Hue.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Hue.apk
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and check the empty journal
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 tools/check_first_launch.py Hue.apk
+      - name: Keep the verified APK for review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Hue-verified
+          path: Hue.apk
+          if-no-files-found: error

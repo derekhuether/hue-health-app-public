@@ -1,0 +1,15 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+android {
+    namespace 'app.weightjournal.mobile'
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+    defaultConfig {
+        applicationId 'app.huehealth.mobile'
+        minSdk 26
+        targetSdk 34
+        versionCode 51
+        versionName '1.20.0'
+    }
+}
