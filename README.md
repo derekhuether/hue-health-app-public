@@ -2,6 +2,8 @@
 
 Hue puts your weight journal and six Health Connect readings on one screen. Tap **Weight** to log your first weigh-in. A fresh installation starts with an empty journal.
 
+[![Download APK](docs/images/download-apk.svg)](https://github.com/derekhuether/hue-health-app-public/releases/latest/download/Hue.apk)
+
 ![Hue on a phone showing seven health tiles with sample readings](docs/images/design-preview.png)
 
 ## Install on Android
